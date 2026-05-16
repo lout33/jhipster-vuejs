@@ -6,6 +6,7 @@ import { I<%= entityAngularName %> } from '@/shared/model/<%= entityModelFileNam
 
 <%_
 const baseApi = (applicationType === 'gateway' && locals.microserviceName) ? 'services/' + microserviceName.toLowerCase() + '/api/' : 'api/';
+const dateFields = fields.filter(f => ['Instant', 'ZonedDateTime', 'LocalDate'].includes(f.fieldType));
 _%>
 
 const baseApiUrl = '<%= baseApi + entityApiUrl %>';
@@ -14,10 +15,48 @@ const baseSearchApiUrl = '<%= baseApi %>_search/<%= entityApiUrl %>?query=';
 <%_ } _%>
 
 export default class <%= entityAngularName %>Service {
+<%_ if (dateFields.length > 0) { _%>
+
+  private convertDateFromServer(entity: any): any {
+<%_ dateFields.forEach(field => { _%>
+    if (entity.<%= field.fieldName %>) {
+      entity.<%= field.fieldName %> = new Date(entity.<%= field.fieldName %>);
+    }
+<%_ }); _%>
+    return entity;
+  }
+
+  private convertDateToServer(entity: any): any {
+<%_ dateFields.forEach(field => {
+  if (field.fieldType === 'LocalDate') { _%>
+    if (entity.<%= field.fieldName %> instanceof Date) {
+      entity.<%= field.fieldName %> = entity.<%= field.fieldName %>.toISOString().substring(0, 10);
+    }
+<%_ } else { _%>
+    if (entity.<%= field.fieldName %> instanceof Date) {
+      entity.<%= field.fieldName %> = entity.<%= field.fieldName %>.toISOString();
+    }
+<%_ } }); _%>
+    return entity;
+  }
+<%_ } _%>
   <%_ if (searchEngine === 'elasticsearch') { _%>
   public search(query<% if (pagination !== 'no') { %>, paginationQuery<% } %>) : Promise<any> {
     return new Promise<any>((resolve, reject) => {
       axios.get(`${baseSearchApiUrl}${query}<% if (pagination !== 'no') { %>&${buildPaginationQueryOpts(paginationQuery)}<% } %>`).then(res => {
+<%_ if (dateFields.length > 0) { _%>
+        <% if (pagination !== 'no') { %>
+        if (res.data && res.data.content) {
+          res.data.content = res.data.content.map((item: any) => this.convertDateFromServer(item));
+        }
+        <% } else { %>
+        if (Array.isArray(res.data)) {
+          res.data = res.data.map((item: any) => this.convertDateFromServer(item));
+        } else {
+          this.convertDateFromServer(res.data);
+        }
+        <% } %>
+<%_ } _%>
         resolve(<% if (pagination !== 'no') { %>res<% } else { %>res.data<% } %>);
       }).catch(err => { reject(err); });
     });
@@ -27,6 +66,9 @@ export default class <%= entityAngularName %>Service {
   public find(id: <% if (pkType === 'String'  || pkType === 'UUID') { %>string<% } else { %>number<% } %>) : Promise<I<%= entityAngularName %>> {
     return new Promise<I<%= entityAngularName %>>((resolve, reject) => {
       axios.get(`${baseApiUrl}/${id}`).then(res => {
+<%_ if (dateFields.length > 0) { _%>
+        this.convertDateFromServer(res.data);
+<%_ } _%>
         resolve(res.data);
       }).catch(err => { reject(err); });
     });
@@ -35,6 +77,17 @@ export default class <%= entityAngularName %>Service {
   public retrieve(<% if (pagination !== 'no') { %>paginationQuery?: any<% } %>) : Promise<any> {
     return new Promise<any>((resolve, reject) => {
       axios.get(baseApiUrl<% if (pagination !== 'no') { %> + `?${buildPaginationQueryOpts(paginationQuery)}` <% } %>).then(res => {
+<%_ if (dateFields.length > 0) { _%>
+        <% if (pagination !== 'no') { %>
+        if (res.data && res.data.content) {
+          res.data.content = res.data.content.map((item: any) => this.convertDateFromServer(item));
+        }
+        <% } else { %>
+        if (Array.isArray(res.data)) {
+          res.data = res.data.map((item: any) => this.convertDateFromServer(item));
+        }
+        <% } %>
+<%_ } _%>
         resolve(res);
       }).catch(err => { reject(err); });
     });
@@ -52,6 +105,9 @@ export default class <%= entityAngularName %>Service {
 
   public create(entity: I<%= entityAngularName %>) : Promise<I<%= entityAngularName %>> {
     return new Promise<I<%= entityAngularName %>>((resolve, reject) => {
+<%_ if (dateFields.length > 0) { _%>
+      this.convertDateToServer(entity);
+<%_ } _%>
       axios.post(`${baseApiUrl}`, entity).then(res => {
         resolve(res.data);
       }).catch(err => { reject(err); });
@@ -60,6 +116,9 @@ export default class <%= entityAngularName %>Service {
 
   public update(entity: I<%= entityAngularName %>) : Promise<I<%= entityAngularName %>> {
     return new Promise<I<%= entityAngularName %>>((resolve, reject) => {
+<%_ if (dateFields.length > 0) { _%>
+      this.convertDateToServer(entity);
+<%_ } _%>
       axios.put(`${baseApiUrl}`, entity).then(res => {
         resolve(res.data);
       }).catch(err => { reject(err); });
